@@ -1231,12 +1231,12 @@ function decodeEan13LumLine(lumList) {
     prefix.push(prefix[i] + v);
   }
 
-  if (maxLum - minLum < 28) {
+  if (maxLum - minLum < 20) {
     return "";
   }
 
   // Use a local window average around each pixel so shadows and glare do not break decoding
-  var halfWin = Math.max(18, Math.floor(n / 18));
+  var halfWin = Math.max(16, Math.floor(n / 18));
   var runs = [];
   var currentColor = -1;
   var currentLen = 0;
@@ -1251,7 +1251,7 @@ function decodeEan13LumLine(lumList) {
       right = n - 1;
     }
     var localMean = (prefix[right + 1] - prefix[left]) / (right - left + 1);
-    var color = lumList[x] < localMean - 5 ? 0 : 1;
+    var color = lumList[x] < localMean - 3 ? 0 : 1;
 
     if (color === currentColor) {
       currentLen = currentLen + 1;
@@ -1286,9 +1286,10 @@ function decodeEan13FromImageData(imageData) {
   var height = imageData.height;
   var pixels = imageData.data;
 
-  var hRatios = [0.5, 0.45, 0.55, 0.4, 0.6, 0.34, 0.66, 0.28, 0.72, 0.22, 0.78];
-  for (var i = 0; i < hRatios.length; i = i + 1) {
-    var y = Math.floor(height * hRatios[i]);
+  // Scan 25 horizontal lines from 10% to 90% height
+  for (var step = 0; step < 25; step = step + 1) {
+    var ratio = 0.1 + (step * 0.8) / 24;
+    var y = Math.floor(height * ratio);
     if (y >= 0 && y < height) {
       var rowLum = [];
       var offset = y * width * 4;
@@ -1304,7 +1305,7 @@ function decodeEan13FromImageData(imageData) {
   }
 
   // Also scan vertical columns in case the barcode is held sideways
-  var vRatios = [0.5, 0.4, 0.6, 0.3, 0.7];
+  var vRatios = [0.5, 0.42, 0.58, 0.34, 0.66, 0.25, 0.75];
   for (var j = 0; j < vRatios.length; j = j + 1) {
     var colX = Math.floor(width * vRatios[j]);
     if (colX >= 0 && colX < width) {
@@ -1321,6 +1322,353 @@ function decodeEan13FromImageData(imageData) {
   }
 
   return "";
+}
+
+// Match a normalized 5x7 binary digit grid (and aspect ratio) against 0-9 digit templates
+function matchDigitGrid(grid, bw, bh) {
+  // A thin vertical stroke (like sans-serif '1') has a very narrow bounding box
+  if (bw / bh < 0.38) {
+    return "1";
+  }
+
+  // Clean 5x7 digit bitmap templates (1 = foreground stroke, 0 = background)
+  var templates = [
+    [
+      0,1,1,1,0,
+      1,0,0,0,1,
+      1,0,0,1,1,
+      1,0,1,0,1,
+      1,1,0,0,1,
+      1,0,0,0,1,
+      0,1,1,1,0
+    ],
+    [
+      0,0,1,0,0,
+      0,1,1,0,0,
+      0,0,1,0,0,
+      0,0,1,0,0,
+      0,0,1,0,0,
+      0,0,1,0,0,
+      0,1,1,1,0
+    ],
+    [
+      0,1,1,1,0,
+      1,0,0,0,1,
+      0,0,0,0,1,
+      0,0,1,1,0,
+      0,1,0,0,0,
+      1,0,0,0,0,
+      1,1,1,1,1
+    ],
+    [
+      0,1,1,1,0,
+      1,0,0,0,1,
+      0,0,0,0,1,
+      0,0,1,1,0,
+      0,0,0,0,1,
+      1,0,0,0,1,
+      0,1,1,1,0
+    ],
+    [
+      0,0,0,1,0,
+      0,0,1,1,0,
+      0,1,0,1,0,
+      1,0,0,1,0,
+      1,1,1,1,1,
+      0,0,0,1,0,
+      0,0,0,1,0
+    ],
+    [
+      1,1,1,1,1,
+      1,0,0,0,0,
+      1,1,1,1,0,
+      0,0,0,0,1,
+      0,0,0,0,1,
+      1,0,0,0,1,
+      0,1,1,1,0
+    ],
+    [
+      0,1,1,1,0,
+      1,0,0,0,0,
+      1,0,0,0,0,
+      1,1,1,1,0,
+      1,0,0,0,1,
+      1,0,0,0,1,
+      0,1,1,1,0
+    ],
+    [
+      1,1,1,1,1,
+      0,0,0,0,1,
+      0,0,0,1,0,
+      0,0,1,0,0,
+      0,1,0,0,0,
+      0,1,0,0,0,
+      0,1,0,0,0
+    ],
+    [
+      0,1,1,1,0,
+      1,0,0,0,1,
+      1,0,0,0,1,
+      0,1,1,1,0,
+      1,0,0,0,1,
+      1,0,0,0,1,
+      0,1,1,1,0
+    ],
+    [
+      0,1,1,1,0,
+      1,0,0,0,1,
+      1,0,0,0,1,
+      0,1,1,1,1,
+      0,0,0,0,1,
+      0,0,0,0,1,
+      0,1,1,1,0
+    ]
+  ];
+
+  var bestDigit = -1;
+  var bestScore = -999;
+
+  for (var d = 0; d < 10; d = d + 1) {
+    var tmpl = templates[d];
+    var score = 0;
+    for (var i = 0; i < 35; i = i + 1) {
+      if (grid[i] === tmpl[i]) {
+        score = score + 1;
+      } else {
+        score = score - 1;
+      }
+    }
+    if (score > bestScore) {
+      bestScore = score;
+      bestDigit = d;
+    }
+  }
+
+  if (bestScore < 9 || bestDigit === -1) {
+    return "";
+  }
+  return String(bestDigit);
+}
+
+// Extract connected digit components from a binary mask and read horizontal card number rows
+function readDigitsFromBinaryMask(mask, width, height) {
+  var visited = new Uint8Array(width * height);
+  var boxes = [];
+  var stackX = [];
+  var stackY = [];
+
+  for (var y = 0; y < height; y = y + 1) {
+    for (var x = 0; x < width; x = x + 1) {
+      var idx = y * width + x;
+      if (mask[idx] === 1 && visited[idx] === 0) {
+        visited[idx] = 1;
+        stackX.push(x);
+        stackY.push(y);
+
+        var minX = x;
+        var maxX = x;
+        var minY = y;
+        var maxY = y;
+        var count = 0;
+
+        while (stackX.length > 0) {
+          var cx = stackX.pop();
+          var cy = stackY.pop();
+          count = count + 1;
+
+          if (cx < minX) { minX = cx; }
+          if (cx > maxX) { maxX = cx; }
+          if (cy < minY) { minY = cy; }
+          if (cy > maxY) { maxY = cy; }
+
+          if (count > 4000) {
+            continue;
+          }
+
+          // Check all 8 neighbours so diagonal strokes stay connected
+          for (var dy = -1; dy <= 1; dy = dy + 1) {
+            var ny = cy + dy;
+            if (ny < 0 || ny >= height) {
+              continue;
+            }
+            for (var dx = -1; dx <= 1; dx = dx + 1) {
+              if (dx === 0 && dy === 0) {
+                continue;
+              }
+              var nx = cx + dx;
+              if (nx < 0 || nx >= width) {
+                continue;
+              }
+              var nIdx = ny * width + nx;
+              if (mask[nIdx] === 1 && visited[nIdx] === 0) {
+                visited[nIdx] = 1;
+                stackX.push(nx);
+                stackY.push(ny);
+              }
+            }
+          }
+        }
+
+        var bw = maxX - minX + 1;
+        var bh = maxY - minY + 1;
+        var ratio = bw / bh;
+        // Keep shapes with digit-like dimensions
+        if (bh >= 12 && bh <= Math.floor(height * 0.4) && bw >= 4 && ratio >= 0.2 && ratio <= 1.05 && count >= 18) {
+          boxes.push({
+            minX: minX,
+            maxX: maxX,
+            minY: minY,
+            maxY: maxY,
+            w: bw,
+            h: bh,
+            cy: (minY + maxY) / 2
+          });
+        }
+      }
+    }
+  }
+
+  if (boxes.length < 8) {
+    return "";
+  }
+
+  // Group boxes into horizontal text lines by similar vertical center and height
+  var lines = [];
+  for (var b = 0; b < boxes.length; b = b + 1) {
+    var box = boxes[b];
+    var placed = false;
+    for (var l = 0; l < lines.length; l = l + 1) {
+      var ref = lines[l][0];
+      if (Math.abs(box.cy - ref.cy) <= ref.h * 0.45 && Math.abs(box.h - ref.h) <= ref.h * 0.45) {
+        lines[l].push(box);
+        placed = true;
+        break;
+      }
+    }
+    if (!placed) {
+      lines.push([box]);
+    }
+  }
+
+  var bestCandidate = "";
+
+  for (var li = 0; li < lines.length; li = li + 1) {
+    var line = lines[li];
+    if (line.length < 8 || line.length > 24) {
+      continue;
+    }
+
+    // Sort boxes left to right using simple bubble sort
+    for (var a = 0; a < line.length; a = a + 1) {
+      for (var c = a + 1; c < line.length; c = c + 1) {
+        if (line[c].minX < line[a].minX) {
+          var tmp = line[a];
+          line[a] = line[c];
+          line[c] = tmp;
+        }
+      }
+    }
+
+    var digitsStr = "";
+    for (var k = 0; k < line.length; k = k + 1) {
+      var dBox = line[k];
+      var grid = [];
+      for (var gy = 0; gy < 7; gy = gy + 1) {
+        for (var gx = 0; gx < 5; gx = gx + 1) {
+          var sx0 = dBox.minX + Math.floor((gx * dBox.w) / 5);
+          var sx1 = dBox.minX + Math.floor(((gx + 1) * dBox.w) / 5);
+          var sy0 = dBox.minY + Math.floor((gy * dBox.h) / 7);
+          var sy1 = dBox.minY + Math.floor(((gy + 1) * dBox.h) / 7);
+          if (sx1 <= sx0) { sx1 = sx0 + 1; }
+          if (sy1 <= sy0) { sy1 = sy0 + 1; }
+
+          var hits = 0;
+          var cells = 0;
+          for (var py = sy0; py < sy1; py = py + 1) {
+            for (var px = sx0; px < sx1; px = px + 1) {
+              if (mask[py * width + px] === 1) {
+                hits = hits + 1;
+              }
+              cells = cells + 1;
+            }
+          }
+          grid.push(hits * 2 >= cells ? 1 : 0);
+        }
+      }
+
+      var ch = matchDigitGrid(grid, dBox.w, dBox.h);
+      if (ch) {
+        digitsStr = digitsStr + ch;
+      }
+    }
+
+    if (digitsStr.length >= 8 && digitsStr.length <= 19) {
+      // Prefer a sequence that passes Luhn check, or the longest 13-19 digit line
+      if (calculateLuhnLocal(digitsStr).valid) {
+        return digitsStr;
+      }
+      if (digitsStr.length > bestCandidate.length) {
+        bestCandidate = digitsStr;
+      }
+    }
+  }
+
+  return bestCandidate;
+}
+
+// Pure JS printed card-digit recognizer supporting both dark-on-light and light-on-dark cards
+function recognizeDigitsFromImageData(imageData) {
+  var width = imageData.width;
+  var height = imageData.height;
+  var pixels = imageData.data;
+
+  // Compute grayscale luminance and horizontal local average
+  var lum = new Float32Array(width * height);
+  for (var i = 0; i < width * height; i = i + 1) {
+    var p = i * 4;
+    lum[i] = 0.299 * pixels[p] + 0.587 * pixels[p + 1] + 0.114 * pixels[p + 2];
+  }
+
+  var darkMask = new Uint8Array(width * height);
+  var lightMask = new Uint8Array(width * height);
+  var win = Math.max(12, Math.floor(width / 20));
+
+  for (var y = 0; y < height; y = y + 1) {
+    var rowStart = y * width;
+    var prefix = [0];
+    for (var x = 0; x < width; x = x + 1) {
+      prefix.push(prefix[x] + lum[rowStart + x]);
+    }
+    for (var x2 = 0; x2 < width; x2 = x2 + 1) {
+      var left = x2 - win;
+      if (left < 0) { left = 0; }
+      var right = x2 + win;
+      if (right >= width) { right = width - 1; }
+      var mean = (prefix[right + 1] - prefix[left]) / (right - left + 1);
+      var val = lum[rowStart + x2];
+      if (val < mean - 12) {
+        darkMask[rowStart + x2] = 1;
+      }
+      if (val > mean + 12) {
+        lightMask[rowStart + x2] = 1;
+      }
+    }
+  }
+
+  var lightTextResult = readDigitsFromBinaryMask(lightMask, width, height);
+  if (lightTextResult && calculateLuhnLocal(lightTextResult).valid) {
+    return lightTextResult;
+  }
+
+  var darkTextResult = readDigitsFromBinaryMask(darkMask, width, height);
+  if (darkTextResult && calculateLuhnLocal(darkTextResult).valid) {
+    return darkTextResult;
+  }
+
+  if (lightTextResult.length >= darkTextResult.length) {
+    return lightTextResult;
+  }
+  return darkTextResult;
 }
 
 // Detect a barcode or card number from a canvas element using native APIs and pure JS fallback
@@ -1363,7 +1711,7 @@ async function detectFromCanvas(canvas, mode) {
     }
   }
 
-  // Pure JS EAN-13 scanline decoder fallback (works on iOS Safari, Firefox, and desktop browsers)
+  // Pure JS EAN-13 scanline decoder and card digit recognizer fallback
   var ctx = canvas.getContext("2d", { willReadFrequently: true });
   if (ctx) {
     var imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
@@ -1373,6 +1721,13 @@ async function detectFromCanvas(canvas, mode) {
         return extractCardDigits(eanCode);
       }
       return eanCode;
+    }
+
+    if (mode === "card") {
+      var ocrDigits = recognizeDigitsFromImageData(imgData);
+      if (ocrDigits) {
+        return ocrDigits;
+      }
     }
   }
 
@@ -1493,8 +1848,13 @@ function setupUploadZone(zoneId, inputId, clearBtnId, mode) {
   var input = document.getElementById(inputId);
   var clearBtn = document.getElementById(clearBtnId);
 
+  // Prevent synthetic input.click() from bubbling back into the zone click handler
+  input.addEventListener("click", function (event) {
+    event.stopPropagation();
+  });
+
   zone.addEventListener("click", function (event) {
-    if (event.target === clearBtn) {
+    if (event.target === input || event.target === clearBtn || clearBtn.contains(event.target)) {
       return;
     }
     input.click();
@@ -1559,10 +1919,7 @@ async function startCardScanner() {
 
   try {
     activeCardStream = await openCameraStream(video);
-    var hasTextApi = "TextDetector" in window;
-    var baseCardMsg = hasTextApi
-      ? "Align your card or ID inside the yellow frame (auto-scanning barcodes & text)..."
-      : "Camera on (auto-scans ID barcodes/QR). Browsers cannot OCR embossed bank card digits without TextDetector — type printed digits above if needed.";
+    var baseCardMsg = "Camera on — align card digits or ID barcode inside the yellow frame (best in bright, even light)...";
     statusEl.textContent = baseCardMsg;
 
     var scanCanvas = document.createElement("canvas");
