@@ -1444,13 +1444,64 @@ function matchDigitGrid(grid, bw, bh) {
     }
   }
 
-  if (bestScore < 9 || bestDigit === -1) {
+  if (bestScore < 5 || bestDigit === -1) {
     return "";
   }
   return String(bestDigit);
 }
 
-// Extract connected digit components from a binary mask and read horizontal card number rows
+// Convert one bounding box on the binary mask into a normalized 5x7 grid and classify it
+function classifyDigitBox(mask, width, dBox) {
+  var grid = [];
+  for (var gy = 0; gy < 7; gy = gy + 1) {
+    for (var gx = 0; gx < 5; gx = gx + 1) {
+      var sx0 = dBox.minX + Math.floor((gx * dBox.w) / 5);
+      var sx1 = dBox.minX + Math.floor(((gx + 1) * dBox.w) / 5);
+      var sy0 = dBox.minY + Math.floor((gy * dBox.h) / 7);
+      var sy1 = dBox.minY + Math.floor(((gy + 1) * dBox.h) / 7);
+      if (sx1 <= sx0) { sx1 = sx0 + 1; }
+      if (sy1 <= sy0) { sy1 = sy0 + 1; }
+
+      var hits = 0;
+      var cells = 0;
+      for (var py = sy0; py < sy1; py = py + 1) {
+        for (var px = sx0; px < sx1; px = px + 1) {
+          if (mask[py * width + px] === 1) {
+            hits = hits + 1;
+          }
+          cells = cells + 1;
+        }
+      }
+      grid.push(hits * 2 >= cells ? 1 : 0);
+    }
+  }
+  return matchDigitGrid(grid, dBox.w, dBox.h);
+}
+
+// Read a single line of digit boxes left-to-right
+function readLineDigits(mask, width, line) {
+  // Sort boxes left to right
+  for (var a = 0; a < line.length; a = a + 1) {
+    for (var c = a + 1; c < line.length; c = c + 1) {
+      if (line[c].minX < line[a].minX) {
+        var tmp = line[a];
+        line[a] = line[c];
+        line[c] = tmp;
+      }
+    }
+  }
+
+  var digitsStr = "";
+  for (var k = 0; k < line.length; k = k + 1) {
+    var ch = classifyDigitBox(mask, width, line[k]);
+    if (ch) {
+      digitsStr = digitsStr + ch;
+    }
+  }
+  return digitsStr;
+}
+
+// Extract connected digit components from a binary mask and read 1-line or 4x4 card rows
 function readDigitsFromBinaryMask(mask, width, height) {
   var visited = new Uint8Array(width * height);
   var boxes = [];
@@ -1481,7 +1532,7 @@ function readDigitsFromBinaryMask(mask, width, height) {
           if (cy < minY) { minY = cy; }
           if (cy > maxY) { maxY = cy; }
 
-          if (count > 4000) {
+          if (count > 5000) {
             continue;
           }
 
@@ -1512,8 +1563,8 @@ function readDigitsFromBinaryMask(mask, width, height) {
         var bw = maxX - minX + 1;
         var bh = maxY - minY + 1;
         var ratio = bw / bh;
-        // Keep shapes with digit-like dimensions
-        if (bh >= 12 && bh <= Math.floor(height * 0.4) && bw >= 4 && ratio >= 0.2 && ratio <= 1.05 && count >= 18) {
+        // Keep shapes with digit-like dimensions (supports small thumbnails too)
+        if (bh >= 9 && bh <= Math.floor(height * 0.42) && bw >= 3 && ratio >= 0.18 && ratio <= 1.1 && count >= 10) {
           boxes.push({
             minX: minX,
             maxX: maxX,
@@ -1539,7 +1590,7 @@ function readDigitsFromBinaryMask(mask, width, height) {
     var placed = false;
     for (var l = 0; l < lines.length; l = l + 1) {
       var ref = lines[l][0];
-      if (Math.abs(box.cy - ref.cy) <= ref.h * 0.45 && Math.abs(box.h - ref.h) <= ref.h * 0.45) {
+      if (Math.abs(box.cy - ref.cy) <= ref.h * 0.5 && Math.abs(box.h - ref.h) <= ref.h * 0.5) {
         lines[l].push(box);
         placed = true;
         break;
@@ -1552,63 +1603,78 @@ function readDigitsFromBinaryMask(mask, width, height) {
 
   var bestCandidate = "";
 
+  // 1. Check standard single-line card numbers (8 to 19 digits in one row)
   for (var li = 0; li < lines.length; li = li + 1) {
     var line = lines[li];
     if (line.length < 8 || line.length > 24) {
       continue;
     }
 
-    // Sort boxes left to right using simple bubble sort
-    for (var a = 0; a < line.length; a = a + 1) {
-      for (var c = a + 1; c < line.length; c = c + 1) {
-        if (line[c].minX < line[a].minX) {
-          var tmp = line[a];
-          line[a] = line[c];
-          line[c] = tmp;
-        }
-      }
-    }
-
-    var digitsStr = "";
-    for (var k = 0; k < line.length; k = k + 1) {
-      var dBox = line[k];
-      var grid = [];
-      for (var gy = 0; gy < 7; gy = gy + 1) {
-        for (var gx = 0; gx < 5; gx = gx + 1) {
-          var sx0 = dBox.minX + Math.floor((gx * dBox.w) / 5);
-          var sx1 = dBox.minX + Math.floor(((gx + 1) * dBox.w) / 5);
-          var sy0 = dBox.minY + Math.floor((gy * dBox.h) / 7);
-          var sy1 = dBox.minY + Math.floor(((gy + 1) * dBox.h) / 7);
-          if (sx1 <= sx0) { sx1 = sx0 + 1; }
-          if (sy1 <= sy0) { sy1 = sy0 + 1; }
-
-          var hits = 0;
-          var cells = 0;
-          for (var py = sy0; py < sy1; py = py + 1) {
-            for (var px = sx0; px < sx1; px = px + 1) {
-              if (mask[py * width + px] === 1) {
-                hits = hits + 1;
-              }
-              cells = cells + 1;
-            }
-          }
-          grid.push(hits * 2 >= cells ? 1 : 0);
-        }
-      }
-
-      var ch = matchDigitGrid(grid, dBox.w, dBox.h);
-      if (ch) {
-        digitsStr = digitsStr + ch;
-      }
-    }
-
+    var digitsStr = readLineDigits(mask, width, line);
     if (digitsStr.length >= 8 && digitsStr.length <= 19) {
-      // Prefer a sequence that passes Luhn check, or the longest 13-19 digit line
       if (calculateLuhnLocal(digitsStr).valid) {
         return digitsStr;
       }
       if (digitsStr.length > bestCandidate.length) {
         bestCandidate = digitsStr;
+      }
+    }
+  }
+
+  // 2. Check 4x4 stacked card layout (like PNB cards with 4 rows of 4 digits)
+  var fourDigitRows = [];
+  for (var fi = 0; fi < lines.length; fi = fi + 1) {
+    if (lines[fi].length === 4) {
+      var rowDigits = readLineDigits(mask, width, lines[fi]);
+      if (rowDigits.length === 4) {
+        var rowMinX = lines[fi][0].minX;
+        var rowMaxX = lines[fi][3].maxX;
+        var rowCy = lines[fi][0].cy;
+        var rowH = lines[fi][0].h;
+        fourDigitRows.push({
+          digits: rowDigits,
+          minX: rowMinX,
+          maxX: rowMaxX,
+          cy: rowCy,
+          h: rowH
+        });
+      }
+    }
+  }
+
+  if (fourDigitRows.length >= 4) {
+    // Sort 4-digit rows from top to bottom
+    for (var r1 = 0; r1 < fourDigitRows.length; r1 = r1 + 1) {
+      for (var r2 = r1 + 1; r2 < fourDigitRows.length; r2 = r2 + 1) {
+        if (fourDigitRows[r2].cy < fourDigitRows[r1].cy) {
+          var tmpRow = fourDigitRows[r1];
+          fourDigitRows[r1] = fourDigitRows[r2];
+          fourDigitRows[r2] = tmpRow;
+        }
+      }
+    }
+
+    // Try combining 4 consecutive aligned rows into a 16-digit card number
+    for (var start = 0; start <= fourDigitRows.length - 4; start = start + 1) {
+      var anchor = fourDigitRows[start];
+      var combined = anchor.digits;
+      var aligned = true;
+      for (var step = 1; step < 4; step = step + 1) {
+        var nextRow = fourDigitRows[start + step];
+        if (Math.abs(nextRow.minX - anchor.minX) > anchor.h * 3.5 || Math.abs(nextRow.h - anchor.h) > anchor.h * 0.6) {
+          aligned = false;
+          break;
+        }
+        combined = combined + nextRow.digits;
+      }
+
+      if (aligned && combined.length === 16) {
+        if (calculateLuhnLocal(combined).valid) {
+          return combined;
+        }
+        if (bestCandidate.length < 16) {
+          bestCandidate = combined;
+        }
       }
     }
   }
@@ -1790,14 +1856,20 @@ function handlePhotoScan(file, mode) {
   img.onload = async function () {
     try {
       var targetWidths = [1280, 800];
-      if (img.width <= 1600 && img.width !== 1280 && img.width !== 800) {
+      if (img.width < 600) {
+        // Upscale small card/barcode thumbnails so thin strokes become readable
+        targetWidths.unshift(img.width * 2);
+      } else if (img.width <= 1600 && img.width !== 1280 && img.width !== 800) {
         targetWidths.unshift(img.width);
       }
 
       var detected = "";
       for (var wIdx = 0; wIdx < targetWidths.length; wIdx = wIdx + 1) {
         var maxW = targetWidths[wIdx];
-        var scale = img.width > maxW ? maxW / img.width : 1;
+        var scale = maxW / img.width;
+        if (img.width >= 600 && scale > 1) {
+          scale = 1;
+        }
         var canvas = document.createElement("canvas");
         canvas.width = Math.max(1, Math.floor(img.width * scale));
         canvas.height = Math.max(1, Math.floor(img.height * scale));
