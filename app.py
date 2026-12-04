@@ -1,4 +1,4 @@
-# Import required built-in modules only (no external packages)
+# Built-in Python modules only (no external libraries needed)
 import json
 import os
 import http.server
@@ -6,21 +6,18 @@ import hashlib
 import secrets
 from datetime import datetime
 
-
-# Get the path of the JSON file used to store user accounts and history
-def get_data_file_path():
-    base_dir = os.path.dirname(os.path.abspath(__file__))
-    return os.path.join(base_dir, "accounts.json")
+# File path where user accounts, sessions, and check history are saved
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+DATA_FILE = os.path.join(BASE_DIR, "accounts.json")
 
 
-# Load all user accounts and active sessions from the JSON file
+# Load accounts and sessions from accounts.json
 def load_store():
-    file_path = get_data_file_path()
-    if not os.path.exists(file_path):
+    if not os.path.exists(DATA_FILE):
         return {"users": {}, "sessions": {}}
 
     try:
-        f = open(file_path, "r", encoding="utf-8")
+        f = open(DATA_FILE, "r", encoding="utf-8")
         data = json.load(f)
         f.close()
         if "users" not in data:
@@ -32,49 +29,42 @@ def load_store():
         return {"users": {}, "sessions": {}}
 
 
-# Save all accounts, sessions, and history safely to the JSON file
+# Save accounts and sessions to accounts.json
 def save_store(store):
-    file_path = get_data_file_path()
-    f = open(file_path, "w", encoding="utf-8")
+    f = open(DATA_FILE, "w", encoding="utf-8")
     json.dump(store, f, indent=2)
     f.close()
 
 
-# Hash a password together with a per-user salt using SHA-256
+# Convert a password and salt into a secure SHA-256 text string
 def hash_password(password, salt):
-    combined = (salt + password).encode("utf-8")
-    return hashlib.sha256(combined).hexdigest()
+    text = (salt + password).encode("utf-8")
+    return hashlib.sha256(text).hexdigest()
 
 
-# Validate basic email format using plain conditions
-def is_valid_email(email_str):
-    if len(email_str) < 5 or " " in email_str:
+# Check if an email address has a basic valid format (name@domain.com)
+def is_valid_email(email):
+    if len(email) < 5 or " " in email or "@" not in email:
         return False
-    if "@" not in email_str:
-        return False
-    parts = email_str.split("@")
+    parts = email.split("@")
     if len(parts) != 2:
         return False
-    local_part = parts[0]
+    name_part = parts[0]
     domain_part = parts[1]
-    if len(local_part) == 0 or len(domain_part) < 3:
-        return False
-    if "." not in domain_part:
+    if len(name_part) == 0 or len(domain_part) < 3 or "." not in domain_part:
         return False
     return True
 
 
-# Calculate the total sum and validity of a card or ID number using the Luhn algorithm
-def calculate_luhn(number_str):
+# Luhn algorithm: double every 2nd digit from the right, subtract 9 if > 9, valid if sum % 10 == 0
+def check_luhn(number):
     total = 0
-    length = len(number_str)
+    length = len(number)
 
-    # Loop through each digit from left to right
     for i in range(length):
-        digit = int(number_str[i])
+        digit = int(number[i])
         pos_from_right = length - 1 - i
 
-        # Double every second digit counting from the right
         if pos_from_right % 2 == 1:
             doubled = digit * 2
             if doubled > 9:
@@ -86,93 +76,77 @@ def calculate_luhn(number_str):
 
         total = total + value
 
-    if total % 10 == 0:
-        is_valid = True
-    else:
-        is_valid = False
-
+    is_valid = (total % 10 == 0)
     return total, is_valid
 
 
-# Calculate the weighted sum and validity of a product barcode using EAN-13
-def calculate_ean13(number_str):
+# EAN-13 algorithm: multiply digits from the left by 1, 3, 1, 3..., valid if sum % 10 == 0
+def check_ean13(number):
     total = 0
-    length = len(number_str)
 
-    # Multiply digits from left to right using alternating weights 1, 3, 1, 3...
-    for i in range(length):
-        digit = int(number_str[i])
+    for i in range(len(number)):
+        digit = int(number[i])
         if i % 2 == 0:
             weight = 1
         else:
             weight = 3
+        total = total + (digit * weight)
 
-        value = digit * weight
-        total = total + value
-
-    if total % 10 == 0:
-        is_valid = True
-    else:
-        is_valid = False
-
+    is_valid = (total % 10 == 0)
     return total, is_valid
 
 
-# Run the matching check-digit algorithm based on the selected kind
-def run_algorithm(kind, number_str):
+# Run Luhn or EAN-13 based on the selected kind
+def run_check(kind, number):
     if kind == "luhn":
-        return calculate_luhn(number_str)
+        return check_luhn(number)
     elif kind == "ean13":
-        return calculate_ean13(number_str)
+        return check_ean13(number)
     return 0, False
 
 
-# Find what the final check digit should be by trying digits 0 through 9
-def find_expected_check_digit(kind, number_str):
-    prefix = number_str[:-1]
-
-    for candidate in range(10):
-        test_number = prefix + str(candidate)
-        total, is_valid = run_algorithm(kind, test_number)
-        if is_valid:
-            return str(candidate)
-
+# Try digits 0 to 9 at the end to find what the correct check digit should be
+def find_correct_last_digit(kind, number):
+    front = number[:-1]
+    for d in range(10):
+        test_num = front + str(d)
+        total, ok = run_check(kind, test_num)
+        if ok:
+            return str(d)
     return "?"
 
 
-# Check input rules (non-empty, digits only, required length) and return an error message if invalid
-def validate_input(kind, number_str):
-    if len(number_str) == 0:
+# Check if the user's input has only digits and the right length
+def get_input_error(kind, number):
+    if len(number) == 0:
         return "You did not enter any number. Please type digits first."
-
-    if not number_str.isdigit():
+    if not number.isdigit():
         return "Only digits (0-9) are allowed. Letters, spaces, or symbols make the number invalid."
 
     if kind == "ean13":
-        if len(number_str) != 13:
-            return "You entered " + str(len(number_str)) + " digits, but an EAN-13 product barcode must have exactly 13 digits."
+        if len(number) != 13:
+            return "You entered " + str(len(number)) + " digits, but an EAN-13 product barcode must have exactly 13 digits."
     elif kind == "luhn":
-        if len(number_str) < 8 or len(number_str) > 19:
-            return "You entered " + str(len(number_str)) + " digits, but a Luhn card or ID number must be between 8 and 19 digits."
+        if len(number) < 8 or len(number) > 19:
+            return "You entered " + str(len(number)) + " digits, but a Luhn card or ID number must be between 8 and 19 digits."
     else:
         return "Unknown check type. Please choose Luhn or EAN-13."
 
     return None
 
 
-# Build a list of clear reasons explaining why an invalid number failed
-def build_invalid_reasons(kind, number_str, total):
-    reasons = []
-    actual_last = number_str[-1]
-    expected_last = find_expected_check_digit(kind, number_str)
+# Build clear reasons explaining why an invalid number failed
+def get_invalid_reasons(kind, number, total):
+    actual_last = number[-1]
+    expected_last = find_correct_last_digit(kind, number)
 
-    reasons.append(
+    reasons = [
         "Check digit mismatch: your number ends with " + actual_last +
         ", but based on the other digits the check digit should be " + expected_last +
-        " (calculated sum is " + str(total) + ", which is not divisible by 10)."
-    )
-    reasons.append("Possible cause: one digit may have been typed or read wrongly.")
-    reasons.append("Possible cause: two neighbouring digits may have been swapped by mistake.")
+        " (calculated sum is " + str(total) + ", which is not divisible by 10).",
+        "Possible cause: one digit may have been typed or read wrongly.",
+        "Possible cause: two neighbouring digits may have been swapped by mistake."
+    ]
 
     if kind == "ean13":
         reasons.append("Possible cause: the printed barcode label might be scratched, blurry, or mis-scanned.")
@@ -180,41 +154,38 @@ def build_invalid_reasons(kind, number_str, total):
     return reasons
 
 
-# Save a newly checked number into the logged-in user's account history
-def add_history_to_user(email, kind, number_str, is_valid, reasons):
+# Save one checked number to the user's history and return the updated list
+def save_history(email, kind, number, is_valid, reasons):
     store = load_store()
     if email not in store["users"]:
-        return
+        return []
 
-    display_number = number_str if len(number_str) > 0 else "(empty)"
     first_reason = ""
     if not is_valid and len(reasons) > 0:
         first_reason = reasons[0]
 
-    # Format the current timestamp in a readable format
-    now_str = datetime.now().strftime("%d %b %Y, %I:%M:%S %p")
-
     entry = {
         "kind": kind,
-        "number": display_number,
+        "number": number if len(number) > 0 else "(empty)",
         "valid": is_valid,
         "reason": first_reason,
-        "time": now_str
+        "time": datetime.now().strftime("%d %b %Y, %I:%M:%S %p")
     }
 
-    # Insert the newest entry at the top and keep at most 50 entries
-    user_history = store["users"][email]["history"]
-    user_history.insert(0, entry)
-    if len(user_history) > 50:
-        user_history = user_history[:50]
-    store["users"][email]["history"] = user_history
+    history = store["users"][email]["history"]
+    history.insert(0, entry)
+    if len(history) > 50:
+        history = history[:50]
+
+    store["users"][email]["history"] = history
     save_store(store)
+    return history
 
 
-# Request handler class that handles HTTP GET and POST requests
+# Web server handler class for pages (GET) and API requests (POST)
 class ValidatorHandler(http.server.BaseHTTPRequestHandler):
 
-    # Send a JSON response with proper headers and status code
+    # Send a JSON response to the browser
     def send_json(self, status_code, data):
         body = json.dumps(data).encode("utf-8")
         self.send_response(status_code)
@@ -224,16 +195,14 @@ class ValidatorHandler(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    # Read and serve static files (HTML, CSS, JS) from disk
-    def serve_file(self, filename, content_type):
-        base_dir = os.path.dirname(os.path.abspath(__file__))
-        file_path = os.path.join(base_dir, filename)
-
-        if not os.path.exists(file_path):
+    # Send an HTML, CSS, or JS file to the browser
+    def send_file(self, filename, content_type):
+        path = os.path.join(BASE_DIR, filename)
+        if not os.path.exists(path):
             self.send_error(404, "File not found")
             return
 
-        f = open(file_path, "rb")
+        f = open(path, "rb")
         content = f.read()
         f.close()
 
@@ -244,235 +213,210 @@ class ValidatorHandler(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(content)
 
-    # Read and parse the JSON body from a POST request
-    def read_json_body(self):
-        length_header = self.headers.get("Content-Length")
-        if length_header is None:
-            return None
-        content_length = int(length_header)
-        raw_data = self.rfile.read(content_length)
-        text_data = raw_data.decode("utf-8")
-        return json.loads(text_data)
+    # Read JSON data sent in a POST request
+    def read_body(self):
+        length = self.headers.get("Content-Length")
+        if length is None:
+            return {}
+        raw = self.rfile.read(int(length)).decode("utf-8")
+        data = json.loads(raw)
+        if isinstance(data, dict):
+            return data
+        return {}
 
-    # Verify the X-Session-Token header and return the logged-in user's email
-    def get_logged_in_user(self):
+    # Get the email of the currently logged-in user from the X-Session-Token header
+    def current_user(self):
         token = self.headers.get("X-Session-Token")
-        if token is None or len(token.strip()) == 0:
+        if not token:
             return None
-
         store = load_store()
         if token in store["sessions"]:
             email = store["sessions"][token]
             if email in store["users"]:
                 return email
-
         return None
 
-    # Handle all GET requests (static pages and /api/me)
+    # Create a new user account (/api/signup)
+    def handle_signup(self, data):
+        name = str(data.get("name", "")).strip()
+        email = str(data.get("email", "")).strip().lower()
+        password = str(data.get("password", ""))
+
+        if len(name) < 2:
+            self.send_json(400, {"error": "Please enter your full name (at least 2 characters)."})
+            return
+        if not is_valid_email(email):
+            self.send_json(400, {"error": "Please enter a valid email ID (e.g. name@example.com)."})
+            return
+        if len(password) < 4:
+            self.send_json(400, {"error": "Password must be at least 4 characters."})
+            return
+
+        store = load_store()
+        if email in store["users"]:
+            self.send_json(400, {"error": "You have already signed up with this email ID. Please log in instead."})
+            return
+
+        salt = secrets.token_hex(8)
+        store["users"][email] = {
+            "name": name,
+            "salt": salt,
+            "password_hash": hash_password(password, salt),
+            "history": []
+        }
+        save_store(store)
+
+        self.send_json(200, {
+            "ok": True,
+            "email": email,
+            "name": name,
+            "message": "Account created successfully! Please log in with your email ID and password."
+        })
+
+    # Log in an existing user (/api/login)
+    def handle_login(self, data):
+        email = str(data.get("email", "")).strip().lower()
+        password = str(data.get("password", ""))
+
+        if len(email) == 0 or len(password) == 0:
+            self.send_json(400, {"error": "Please enter both email ID and password."})
+            return
+        if not is_valid_email(email):
+            self.send_json(400, {"error": "Please enter a valid email ID (e.g. name@example.com)."})
+            return
+
+        store = load_store()
+        if email not in store["users"]:
+            self.send_json(401, {"error": "You have not signed up yet with this email ID. Please sign up first."})
+            return
+
+        user = store["users"][email]
+        if hash_password(password, user["salt"]) != user["password_hash"]:
+            self.send_json(401, {"error": "Incorrect password. Please try again."})
+            return
+
+        token = secrets.token_hex(16)
+        store["sessions"][token] = email
+        save_store(store)
+
+        self.send_json(200, {
+            "email": email,
+            "name": user.get("name", email),
+            "token": token,
+            "history": user["history"]
+        })
+
+    # Log out the current user (/api/logout)
+    def handle_logout(self):
+        token = self.headers.get("X-Session-Token")
+        if token:
+            store = load_store()
+            if token in store["sessions"]:
+                del store["sessions"][token]
+                save_store(store)
+        self.send_json(200, {"ok": True})
+
+    # Validate a card number or barcode and save it to history (/api/validate)
+    def handle_validate(self, data):
+        email = self.current_user()
+        if email is None:
+            self.send_json(401, {"error": "Please log in first to check numbers and save history."})
+            return
+
+        kind = str(data.get("kind", "")).strip()
+        number = str(data.get("number", "")).strip()
+
+        error_msg = get_input_error(kind, number)
+        if error_msg is not None:
+            reasons = [error_msg]
+            history = save_history(email, kind, number, False, reasons)
+            self.send_json(400, {
+                "kind": kind,
+                "number": number,
+                "valid": False,
+                "error": error_msg,
+                "reasons": reasons,
+                "history": history
+            })
+            return
+
+        total, is_valid = run_check(kind, number)
+        reasons = [] if is_valid else get_invalid_reasons(kind, number, total)
+        history = save_history(email, kind, number, is_valid, reasons)
+
+        self.send_json(200, {
+            "kind": kind,
+            "number": number,
+            "total": total,
+            "valid": is_valid,
+            "reasons": reasons,
+            "history": history
+        })
+
+    # Clear all saved history for the current user (/api/history/clear)
+    def handle_clear_history(self):
+        email = self.current_user()
+        if email is None:
+            self.send_json(401, {"error": "Please log in first."})
+            return
+
+        store = load_store()
+        store["users"][email]["history"] = []
+        save_store(store)
+        self.send_json(200, {"history": []})
+
+    # Handle GET requests (web page, CSS, JS, and session check)
     def do_GET(self):
         if self.path == "/" or self.path == "/index.html":
-            self.serve_file("index.html", "text/html; charset=utf-8")
+            self.send_file("index.html", "text/html; charset=utf-8")
         elif self.path == "/style.css":
-            self.serve_file("style.css", "text/css; charset=utf-8")
+            self.send_file("style.css", "text/css; charset=utf-8")
         elif self.path == "/script.js":
-            self.serve_file("script.js", "application/javascript; charset=utf-8")
+            self.send_file("script.js", "application/javascript; charset=utf-8")
         elif self.path == "/api/me":
-            email = self.get_logged_in_user()
+            email = self.current_user()
             if email is None:
                 self.send_json(401, {"error": "Not logged in."})
                 return
-
             store = load_store()
-            user_data = store["users"][email]
-            full_name = user_data.get("name", email)
+            user = store["users"][email]
             self.send_json(200, {
                 "email": email,
-                "name": full_name,
-                "history": user_data["history"]
+                "name": user.get("name", email),
+                "history": user["history"]
             })
         else:
             self.send_error(404, "Page not found")
 
-    # Handle all POST API requests (signup, login, logout, validate, clear history)
+    # Route POST requests to the matching handler method
     def do_POST(self):
         try:
-            data = self.read_json_body()
+            data = self.read_body()
         except Exception:
             self.send_json(400, {"error": "Invalid JSON request body."})
             return
 
-        if data is None or not isinstance(data, dict):
-            data = {}
-
-        # 1. Create a new account (/api/signup) - user must log in afterward
         if self.path == "/api/signup":
-            full_name = str(data.get("name", "")).strip()
-            email = str(data.get("email", "")).strip().lower()
-            password = str(data.get("password", ""))
-
-            if len(full_name) < 2:
-                self.send_json(400, {"error": "Please enter your full name (at least 2 characters)."})
-                return
-
-            if not is_valid_email(email):
-                self.send_json(400, {"error": "Please enter a valid email ID (e.g. name@example.com)."})
-                return
-
-            if len(password) < 4:
-                self.send_json(400, {"error": "Password must be at least 4 characters."})
-                return
-
-            store = load_store()
-            # Reject duplicate signups and prompt the user to log in instead
-            if email in store["users"]:
-                self.send_json(400, {"error": "You have already signed up with this email ID. Please log in instead."})
-                return
-
-            # Generate a random salt and hash the password before saving (no session token issued here)
-            salt = secrets.token_hex(8)
-            pw_hash = hash_password(password, salt)
-
-            store["users"][email] = {
-                "name": full_name,
-                "salt": salt,
-                "password_hash": pw_hash,
-                "history": []
-            }
-            save_store(store)
-
-            self.send_json(200, {
-                "ok": True,
-                "email": email,
-                "name": full_name,
-                "message": "Account created successfully! Please log in with your email ID and password."
-            })
-
-        # 2. Log into an existing account (/api/login) - reject unregistered email IDs
+            self.handle_signup(data)
         elif self.path == "/api/login":
-            email = str(data.get("email", "")).strip().lower()
-            password = str(data.get("password", ""))
-
-            if len(email) == 0 or len(password) == 0:
-                self.send_json(400, {"error": "Please enter both email ID and password."})
-                return
-
-            if not is_valid_email(email):
-                self.send_json(400, {"error": "Please enter a valid email ID (e.g. name@example.com)."})
-                return
-
-            store = load_store()
-            if email not in store["users"]:
-                self.send_json(401, {"error": "You have not signed up yet with this email ID. Please sign up first."})
-                return
-
-            user_record = store["users"][email]
-            expected_hash = user_record["password_hash"]
-            given_hash = hash_password(password, user_record["salt"])
-
-            if given_hash != expected_hash:
-                self.send_json(401, {"error": "Incorrect password. Please try again."})
-                return
-
-            token = secrets.token_hex(16)
-            store["sessions"][token] = email
-            save_store(store)
-
-            full_name = user_record.get("name", email)
-            self.send_json(200, {
-                "email": email,
-                "name": full_name,
-                "token": token,
-                "history": user_record["history"]
-            })
-
-        # 3. Log out and remove the active session token (/api/logout)
+            self.handle_login(data)
         elif self.path == "/api/logout":
-            token = self.headers.get("X-Session-Token")
-            if token:
-                store = load_store()
-                if token in store["sessions"]:
-                    del store["sessions"][token]
-                    save_store(store)
-            self.send_json(200, {"ok": True})
-
-        # 4. Validate a number and automatically save it to the user's account history (/api/validate)
+            self.handle_logout()
         elif self.path == "/api/validate":
-            email = self.get_logged_in_user()
-            if email is None:
-                self.send_json(401, {"error": "Please log in first to check numbers and save history."})
-                return
-
-            kind = str(data.get("kind", "")).strip()
-            number_str = str(data.get("number", "")).strip()
-
-            input_error = validate_input(kind, number_str)
-            if input_error is not None:
-                reasons = [input_error]
-                add_history_to_user(email, kind, number_str, False, reasons)
-                store = load_store()
-                self.send_json(400, {
-                    "kind": kind,
-                    "number": number_str,
-                    "valid": False,
-                    "error": input_error,
-                    "reasons": reasons,
-                    "history": store["users"][email]["history"]
-                })
-                return
-
-            total, is_valid = run_algorithm(kind, number_str)
-
-            if is_valid:
-                reasons = []
-                add_history_to_user(email, kind, number_str, True, reasons)
-                store = load_store()
-                self.send_json(200, {
-                    "kind": kind,
-                    "number": number_str,
-                    "total": total,
-                    "valid": True,
-                    "reasons": [],
-                    "history": store["users"][email]["history"]
-                })
-            else:
-                reasons = build_invalid_reasons(kind, number_str, total)
-                add_history_to_user(email, kind, number_str, False, reasons)
-                store = load_store()
-                self.send_json(200, {
-                    "kind": kind,
-                    "number": number_str,
-                    "total": total,
-                    "valid": False,
-                    "reasons": reasons,
-                    "history": store["users"][email]["history"]
-                })
-
-        # 5. Clear all saved check history for the logged-in user (/api/history/clear)
+            self.handle_validate(data)
         elif self.path == "/api/history/clear":
-            email = self.get_logged_in_user()
-            if email is None:
-                self.send_json(401, {"error": "Please log in first."})
-                return
-
-            store = load_store()
-            store["users"][email]["history"] = []
-            save_store(store)
-            self.send_json(200, {"history": []})
-
+            self.handle_clear_history()
         else:
             self.send_json(404, {"error": "API endpoint not found."})
 
 
-# Start the local web server on port 8000
+# Start the server on http://localhost:8000
 def start_server():
-    # Allow immediate port reuse when restarting the server
     http.server.HTTPServer.allow_reuse_address = True
-    server_address = ("", 8000)
-    httpd = http.server.HTTPServer(server_address, ValidatorHandler)
+    httpd = http.server.HTTPServer(("", 8000), ValidatorHandler)
     print("Barcode and Card Number Validator Lab running at http://localhost:8000")
     httpd.serve_forever()
 
 
-# Start the server when this script is run directly
 if __name__ == "__main__":
     start_server()
