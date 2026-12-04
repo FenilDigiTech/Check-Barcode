@@ -1,0 +1,13 @@
+{
+  "users": {
+    "digitalfenilpatel@gmail.com": {
+      "name": "Fenil Patel",
+      "salt": "2ccf2451d2ce5b00",
+      "password_hash": "77d0e38ac0fff375867f61feedcc919eb3722c788d5103cbc09145d7d520c1cd",
+      "history": []
+    }
+  },
+  "sessions": {
+    "0b83cb297b31bd20c5511839aac9babe": "digitalfenilpatel@gmail.com"
+  }
+}

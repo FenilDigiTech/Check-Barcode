@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <!-- પેજની ભાષા અને મોબાઇલ સ્ક્રીન સેટિંગ્સ -->
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Barcode and Card Number Validator Lab</title>
+  <!-- અમારી પોતાની લોકલ CSS ફાઇલ જોડીએ છીએ -->
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- બેકગ્રાઉન્ડમાં હળવા એનિમેશન માટેનું લેયર -->
+  <div class="bg-anim-layer" aria-hidden="true">
+    <div class="bg-grid"></div>
+    <div class="bg-orb bg-orb-1"></div>
+    <div class="bg-orb bg-orb-2"></div>
+    <div class="bg-scan-beam"></div>
+  </div>
+
+  <!-- મુખ્ય પેજ કન્ટેનર -->
+  <div class="page-wrap">
+
+    <!-- હીરો વિભાગ: રિટેલ બારકોડ સ્કેનર થીમ -->
+    <header class="hero">
+      <div class="hero-top">
+        <span class="scanner-tag">CHECK DIGIT SCANNER LAB</span>
+        <div class="hero-user-area">
+          <span id="user-badge" class="user-badge" hidden>User: <strong id="current-username"></strong></span>
+          <button type="button" id="btn-logout" class="btn-logout" hidden>Logout</button>
+          <span id="scanner-led" class="scanner-led" aria-hidden="true">READY</span>
+        </div>
+      </div>
+      <div class="hero-grid">
+        <div class="hero-copy">
+          <h1>Barcode &amp; Card Number Validator</h1>
+          <p>
+            Log in or sign up to check card numbers (Luhn) and product barcodes (EAN-13),
+            scan products with your camera, and save your check history to your account.
+          </p>
+        </div>
+        <!-- અહીં JavaScript દ્વારા રેન્ડમ બારકોડ લાઇનો બનશે અને લાલ લેઝર સ્વીપ થશે -->
+        <div class="hero-scanner-box" aria-hidden="true">
+          <div id="hero-barcode" class="hero-barcode"></div>
+          <div id="hero-laser" class="hero-laser"></div>
+          <div class="hero-barcode-label">LUHN &amp; EAN-13 SCANNER</div>
+        </div>
+      </div>
+    </header>
+
+    <!-- લોગિન અને સાઇન-અપ પેજ: જ્યાં સુધી લોગિન ન થાય ત્યાં સુધી આ દેખાશે -->
+    <section id="auth-section" class="auth-panel">
+      <div class="auth-tabs" role="tablist" aria-label="Account access">
+        <button type="button" id="auth-tab-login" class="auth-tab-btn active" role="tab" aria-selected="true">
+          Login
+        </button>
+        <button type="button" id="auth-tab-signup" class="auth-tab-btn" role="tab" aria-selected="false">
+          Sign Up
+        </button>
+      </div>
+
+      <div class="auth-body">
+        <h2 id="auth-title">Login to Your Account</h2>
+        <p id="auth-subtitle" class="auth-subtitle">Your checked numbers and barcode history are saved automatically in your account.</p>
+
+        <!-- ફક્ત Sign Up વખતે જ પૂરું નામ પૂછવાનું બોક્સ -->
+        <div id="auth-name-group" class="field-group" hidden>
+          <label for="auth-fullname">Full Name</label>
+          <input type="text" id="auth-fullname" autocomplete="name" placeholder="Enter your full name">
+        </div>
+
+        <div class="field-group">
+          <label for="auth-username">Username</label>
+          <input type="text" id="auth-username" autocomplete="username" placeholder="Enter username (min 3 characters)">
+        </div>
+
+        <div class="field-group">
+          <label for="auth-password">Password</label>
+          <input type="password" id="auth-password" autocomplete="current-password" placeholder="Enter password (min 4 characters)">
+        </div>
+
+        <div id="auth-success" class="success-banner" role="status" hidden></div>
+        <div id="auth-error" class="error-banner" role="alert" hidden></div>
+
+        <div class="action-row">
+          <button type="button" id="btn-auth-submit" class="btn btn-primary">Login</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- મુખ્ય એપ વિભાગ: લોગિન થયા પછી જ આ દેખાશે -->
+    <div id="app-section" hidden>
+      <!-- ફક્ત ત્રણ સરળ ટેબ્સ: Luhn, EAN-13, અને History -->
+      <nav class="tab-bar" role="tablist" aria-label="Validator sections">
+        <button type="button" class="tab-btn active" data-tab="luhn" role="tab" aria-selected="true" id="tab-btn-luhn">
+          Luhn (Card / ID)
+        </button>
+        <button type="button" class="tab-btn" data-tab="ean13" role="tab" aria-selected="false" id="tab-btn-ean13">
+          EAN-13 (Product Barcode)
+        </button>
+        <button type="button" class="tab-btn" data-tab="history" role="tab" aria-selected="false" id="tab-btn-history">
+          History
+        </button>
+      </nav>
+
+      <!-- મુખ્ય કાર્યક્ષેત્ર -->
+      <main class="main-panel">
+
+        <!-- વિભાગ 1: Luhn કાર્ડ / ID નંબર તપાસવા અને બાજુમાં લાઇવ કાર્ડ પ્રિવ્યૂ જોવા માટે -->
+        <section id="panel-luhn" class="tab-panel active" role="tabpanel" aria-labelledby="tab-btn-luhn">
+          <div class="split-layout">
+            <div class="split-left">
+              <div class="panel-head">
+                <h2>Luhn Number Check</h2>
+                <p>Enter a card or ID number (8 to 19 digits) to check if it is valid.</p>
+              </div>
+
+              <div class="field-group">
+                <label for="luhn-input">Card / ID Number</label>
+                <input type="text" id="luhn-input" inputmode="numeric" autocomplete="off" placeholder="Enter digits, e.g. 79927398713">
+              </div>
+
+              <div class="action-row">
+                <button type="button" id="btn-check-luhn" class="btn btn-primary">Check Number</button>
+              </div>
+
+              <!-- નેટવર્ક કે સર્વર ભૂલ માટે બોક્સ -->
+              <div id="luhn-net-error" class="error-banner" role="alert" hidden></div>
+
+              <!-- પરિણામ કાર્ડ: સાચું હોય તો ફક્ત સાચું, ખોટું હોય તો જ કેમ ખોટું છે તેના કારણો -->
+              <div id="luhn-result" class="result-card" hidden>
+                <div class="result-top">
+                  <span id="luhn-badge" class="status-badge">VALID</span>
+                  <span id="luhn-status-text" class="result-headline">Your number is valid!</span>
+                </div>
+                <div id="luhn-why-box" class="why-box" hidden>
+                  <h3>Why this number may be wrong:</h3>
+                  <ul id="luhn-reasons" class="reasons-list"></ul>
+                </div>
+              </div>
+            </div>
+
+            <!-- જમણી બાજુએ લાઇવ બેંક/ID કાર્ડ પ્રિવ્યૂ -->
+            <div class="split-right">
+              <div id="luhn-card-preview" class="bank-card-preview" aria-label="Live card preview">
+                <div class="card-top-row">
+                  <div class="card-chip" aria-hidden="true"></div>
+                  <span id="luhn-card-network" class="card-network">CARD / ID</span>
+                </div>
+                <div id="luhn-card-number-display" class="card-number-display">•••• •••• •••• ••••</div>
+                <div class="card-bottom-row">
+                  <div>
+                    <div class="card-mini-label">CARDHOLDER</div>
+                    <div id="luhn-card-holder" class="card-holder-name">GUEST</div>
+                  </div>
+                  <div id="luhn-card-status" class="card-status-pill">READY</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- વિભાગ 2: EAN-13 પ્રોડક્ટ બારકોડ, કેમેરા સ્કેનર અને બાજુમાં લાઇવ બારકોડ પ્રિવ્યૂ -->
+        <section id="panel-ean13" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-ean13" hidden>
+          <div class="split-layout">
+            <div class="split-left">
+              <div class="panel-head">
+                <h2>EAN-13 Product Barcode Check</h2>
+                <p>Type a 13-digit product barcode or scan any product using the barcode scanner below.</p>
+              </div>
+
+              <div class="field-group">
+                <label for="ean-input">Product Barcode (13 digits)</label>
+                <input type="text" id="ean-input" inputmode="numeric" autocomplete="off" placeholder="Enter 13 digits, e.g. 4006381333931">
+              </div>
+
+              <!-- ચકાસવાનું બટન અને પ્રોડક્ટ સ્કેનર ચાલુ કરવાનું બટન -->
+              <div class="action-row">
+                <button type="button" id="btn-check-ean" class="btn btn-primary">Check Barcode</button>
+                <button type="button" id="btn-open-scanner" class="btn btn-secondary">Scan Product Barcode</button>
+              </div>
+
+              <!-- કેમેરા સ્કેનર વિભાગ: જ્યારે વપરાશકર્તા સ્કેન બટન દબાવે ત્યારે દેખાય છે -->
+              <div id="camera-box" class="camera-box" hidden>
+                <div class="camera-head">
+                  <span class="stage-tag">PRODUCT SCANNER</span>
+                  <button type="button" id="btn-stop-scanner" class="btn btn-small">Stop Scanner</button>
+                </div>
+                <div class="camera-viewfinder">
+                  <video id="scanner-video" autoplay playsinline muted></video>
+                  <div class="camera-laser" aria-hidden="true"></div>
+                </div>
+                <p id="scanner-status" class="scanner-status">Point your camera at a product barcode...</p>
+              </div>
+
+              <!-- નેટવર્ક કે સર્વર ભૂલ માટે બોક્સ -->
+              <div id="ean-net-error" class="error-banner" role="alert" hidden></div>
+
+              <!-- પરિણામ કાર્ડ: સાચું હોય તો ફક્ત સાચું, ખોટું હોય તો જ કેમ ખોટું છે તેના કારણો -->
+              <div id="ean-result" class="result-card" hidden>
+                <div class="result-top">
+                  <span id="ean-badge" class="status-badge">VALID</span>
+                  <span id="ean-status-text" class="result-headline">Your barcode is valid!</span>
+                </div>
+                <div id="ean-why-box" class="why-box" hidden>
+                  <h3>Why this barcode may be wrong:</h3>
+                  <ul id="ean-reasons" class="reasons-list"></ul>
+                </div>
+              </div>
+            </div>
+
+            <!-- જમણી બાજુએ લાઇવ પ્રોડક્ટ બારકોડ લેબલ પ્રિવ્યૂ -->
+            <div class="split-right">
+              <div id="ean-label-preview" class="barcode-label-preview" aria-label="Live barcode preview">
+                <div class="label-top-strip">
+                  <span class="label-title">RETAIL PRODUCT TAG</span>
+                  <span id="ean-label-status" class="label-status-pill">EAN-13</span>
+                </div>
+                <div class="label-bars-box">
+                  <div id="ean-preview-bars" class="ean-preview-bars"></div>
+                  <div id="ean-preview-laser" class="ean-preview-laser" aria-hidden="true"></div>
+                </div>
+                <div id="ean-preview-digits" class="ean-preview-digits">_  ______  ______</div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- વિભાગ 3: વપરાશકર્તાના ખાતામાં સાચવેલી હિસ્ટ્રી -->
+        <section id="panel-history" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-history" hidden>
+          <div class="history-head">
+            <div class="panel-head">
+              <h2>Account Check History</h2>
+              <p>Every check is automatically saved to your account (<strong id="history-owner"></strong>).</p>
+            </div>
+            <button type="button" id="btn-clear-history" class="btn btn-small">Clear History</button>
+          </div>
+
+          <!-- હિસ્ટ્રી ખાલી હોય ત્યારે સંદેશ -->
+          <div id="history-empty" class="history-empty">
+            No numbers checked in this account yet. Go to Luhn or EAN-13 to check a number.
+          </div>
+
+          <!-- હિસ્ટ્રીની યાદી -->
+          <ul id="history-list" class="history-list" hidden></ul>
+        </section>
+
+      </main>
+    </div>
+  </div>
+
+  <!-- લોકલ JavaScript ફાઇલ જોડીએ છીએ -->
+  <script src="script.js"></script>
+</body>
+</html>
