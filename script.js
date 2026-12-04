@@ -629,10 +629,34 @@ function shakeAuthCard() {
   card.classList.add("auth-shake");
 }
 
+// Clear the uploaded image thumbnail preview for card or barcode
+function clearUploadPreview(mode) {
+  var prefix = mode === "card" ? "card" : "ean";
+  var wrap = document.getElementById(prefix + "-upload-preview-wrap");
+  var thumb = document.getElementById(prefix + "-upload-thumb");
+  var statusEl = document.getElementById(prefix + "-upload-status");
+
+  if (wrap) {
+    wrap.hidden = true;
+  }
+  if (thumb) {
+    if (thumb.dataset.blobUrl) {
+      URL.revokeObjectURL(thumb.dataset.blobUrl);
+      thumb.dataset.blobUrl = "";
+    }
+    thumb.src = "";
+  }
+  if (statusEl) {
+    statusEl.textContent = "";
+  }
+}
+
 // Show the Login/Sign Up screen and reset the main app state
 function showAuthScreen() {
   stopCameraScanner();
   stopCardScanner();
+  clearUploadPreview("card");
+  clearUploadPreview("ean13");
   setToken("");
   currentHistory = [];
 
@@ -1383,31 +1407,57 @@ async function openCameraStream(videoElement) {
   return stream;
 }
 
-// Scan an uploaded or captured photo file for a barcode or card number
+// Scan an uploaded or captured photo file at multiple scales for a barcode or card number
 function handlePhotoScan(file, mode) {
   if (!file) {
     return;
   }
 
-  var errorBoxId = mode === "card" ? "luhn-net-error" : "ean-net-error";
+  var isCard = mode === "card";
+  var errorBoxId = isCard ? "luhn-net-error" : "ean-net-error";
+  var prefix = isCard ? "card" : "ean";
+  var previewWrap = document.getElementById(prefix + "-upload-preview-wrap");
+  var thumbEl = document.getElementById(prefix + "-upload-thumb");
+  var uploadStatusEl = document.getElementById(prefix + "-upload-status");
+
   showBannerError(errorBoxId, "");
+  if (thumbEl.dataset.blobUrl) {
+    URL.revokeObjectURL(thumbEl.dataset.blobUrl);
+  }
+  previewWrap.hidden = false;
+  uploadStatusEl.textContent = "Scanning uploaded image...";
 
   var img = new Image();
   var objectUrl = URL.createObjectURL(file);
+  thumbEl.dataset.blobUrl = objectUrl;
+  thumbEl.src = objectUrl;
 
   img.onload = async function () {
     try {
-      var maxW = 1280;
-      var scale = img.width > maxW ? maxW / img.width : 1;
-      var canvas = document.createElement("canvas");
-      canvas.width = Math.max(1, Math.floor(img.width * scale));
-      canvas.height = Math.max(1, Math.floor(img.height * scale));
-      var ctx = canvas.getContext("2d");
-      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      var targetWidths = [1280, 800];
+      if (img.width <= 1600 && img.width !== 1280 && img.width !== 800) {
+        targetWidths.unshift(img.width);
+      }
 
-      var detected = await detectFromCanvas(canvas, mode);
+      var detected = "";
+      for (var wIdx = 0; wIdx < targetWidths.length; wIdx = wIdx + 1) {
+        var maxW = targetWidths[wIdx];
+        var scale = img.width > maxW ? maxW / img.width : 1;
+        var canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.floor(img.width * scale));
+        canvas.height = Math.max(1, Math.floor(img.height * scale));
+        var ctx = canvas.getContext("2d", { willReadFrequently: true });
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+
+        detected = await detectFromCanvas(canvas, mode);
+        if (detected) {
+          break;
+        }
+      }
+
       if (detected) {
-        if (mode === "card") {
+        uploadStatusEl.textContent = "Detected: " + detected;
+        if (isCard) {
           document.getElementById("luhn-input").value = detected;
           updateCardPreview(detected);
           await checkLuhnNumber();
@@ -1417,19 +1467,74 @@ function handlePhotoScan(file, mode) {
           await checkEanNumber();
         }
       } else {
-        showBannerError(errorBoxId, "Could not read a clear number from this photo. Try a sharper, well-lit close-up or type the digits.");
+        if (isCard) {
+          uploadStatusEl.textContent = "Image uploaded. No barcode/OCR auto-detected — read the digits on your card image and type them above.";
+        } else {
+          uploadStatusEl.textContent = "Could not decode barcode from this image. Try a clearer close-up or type the 13 digits above.";
+        }
       }
-    } finally {
-      URL.revokeObjectURL(objectUrl);
+    } catch (err) {
+      uploadStatusEl.textContent = "Failed to scan this image.";
     }
   };
 
   img.onerror = function () {
     URL.revokeObjectURL(objectUrl);
-    showBannerError(errorBoxId, "Could not load the selected photo.");
+    clearUploadPreview(mode);
+    showBannerError(errorBoxId, "Could not load the selected image file.");
   };
 
   img.src = objectUrl;
+}
+
+// Wire up click, keyboard, file input, and drag-and-drop handlers for an upload zone
+function setupUploadZone(zoneId, inputId, clearBtnId, mode) {
+  var zone = document.getElementById(zoneId);
+  var input = document.getElementById(inputId);
+  var clearBtn = document.getElementById(clearBtnId);
+
+  zone.addEventListener("click", function (event) {
+    if (event.target === clearBtn) {
+      return;
+    }
+    input.click();
+  });
+
+  zone.addEventListener("keydown", function (event) {
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      input.click();
+    }
+  });
+
+  clearBtn.addEventListener("click", function (event) {
+    event.stopPropagation();
+    clearUploadPreview(mode);
+  });
+
+  input.addEventListener("change", function () {
+    if (this.files && this.files.length > 0) {
+      handlePhotoScan(this.files[0], mode);
+      this.value = "";
+    }
+  });
+
+  zone.addEventListener("dragover", function (event) {
+    event.preventDefault();
+    zone.classList.add("is-dragover");
+  });
+
+  zone.addEventListener("dragleave", function () {
+    zone.classList.remove("is-dragover");
+  });
+
+  zone.addEventListener("drop", function (event) {
+    event.preventDefault();
+    zone.classList.remove("is-dragover");
+    if (event.dataTransfer && event.dataTransfer.files && event.dataTransfer.files.length > 0) {
+      handlePhotoScan(event.dataTransfer.files[0], mode);
+    }
+  });
 }
 
 // Open the device camera in the Luhn tab to scan a card/ID barcode or printed card digits
@@ -1684,12 +1789,7 @@ function setupControls() {
   document.getElementById("btn-stop-card-scanner").addEventListener("click", function () {
     stopCardScanner();
   });
-  document.getElementById("card-photo-input").addEventListener("change", function () {
-    if (this.files && this.files.length > 0) {
-      handlePhotoScan(this.files[0], "card");
-      this.value = "";
-    }
-  });
+  setupUploadZone("card-upload-zone", "card-photo-input", "btn-clear-card-upload", "card");
 
   // Update live barcode label preview as the user types in the EAN-13 input
   var eanInput = document.getElementById("ean-input");
@@ -1714,12 +1814,7 @@ function setupControls() {
     stopCameraScanner();
   });
 
-  document.getElementById("ean-photo-input").addEventListener("change", function () {
-    if (this.files && this.files.length > 0) {
-      handlePhotoScan(this.files[0], "ean13");
-      this.value = "";
-    }
-  });
+  setupUploadZone("ean-upload-zone", "ean-photo-input", "btn-clear-ean-upload", "ean13");
 
   document.getElementById("btn-clear-history").addEventListener("click", function () {
     handleClearHistory();

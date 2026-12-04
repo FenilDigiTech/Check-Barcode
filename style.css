@@ -874,6 +874,74 @@ input {
   text-align: center;
 }
 
+/* Drag-and-drop / click upload box for card and barcode images */
+.upload-zone {
+  margin-bottom: 16px;
+  padding: 14px 16px;
+  border: 2px dashed var(--ink);
+  border-radius: 10px;
+  background-color: var(--paper);
+  cursor: pointer;
+  transition: background-color 0.2s ease, border-color 0.2s ease, transform 0.15s ease;
+}
+
+.upload-zone:hover,
+.upload-zone.is-dragover {
+  background-color: #fff6d1;
+  border-color: var(--laser);
+}
+
+.upload-zone-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  text-align: center;
+}
+
+.upload-zone-text strong {
+  font-size: 0.96rem;
+  color: var(--ink);
+}
+
+.upload-zone-text span {
+  font-size: 0.84rem;
+  color: var(--muted);
+}
+
+.upload-preview-wrap {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1.5px solid var(--border);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.upload-thumb {
+  width: 88px;
+  height: 60px;
+  object-fit: cover;
+  border-radius: 8px;
+  border: 2px solid var(--ink);
+  background-color: #ffffff;
+}
+
+.upload-meta {
+  flex: 1;
+  min-width: 160px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.upload-status {
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+
 .btn-small:hover:not(:disabled) {
   background-color: #d6dfe7;
 }

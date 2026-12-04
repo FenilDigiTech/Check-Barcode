@@ -127,8 +127,22 @@
               <div class="action-row">
                 <button type="button" id="btn-check-luhn" class="btn btn-primary">Check Number</button>
                 <button type="button" id="btn-open-card-scanner" class="btn btn-secondary">Scan Card / ID</button>
-                <label class="btn btn-small file-scan-btn" for="card-photo-input">Upload Card Photo</label>
-                <input type="file" id="card-photo-input" accept="image/*" capture="environment" hidden>
+              </div>
+
+              <!-- Upload Card or ID image (supports click and drag-and-drop) -->
+              <div id="card-upload-zone" class="upload-zone" tabindex="0" role="button" aria-label="Upload card or ID image">
+                <input type="file" id="card-photo-input" accept="image/*" hidden>
+                <div class="upload-zone-text">
+                  <strong>Upload Card / ID Image</strong>
+                  <span>Click to choose from gallery/files or drag &amp; drop an image here</span>
+                </div>
+                <div id="card-upload-preview-wrap" class="upload-preview-wrap" hidden>
+                  <img id="card-upload-thumb" class="upload-thumb" alt="Uploaded card preview">
+                  <div class="upload-meta">
+                    <span id="card-upload-status" class="upload-status">Scanning uploaded image...</span>
+                    <button type="button" id="btn-clear-card-upload" class="btn btn-small">Remove</button>
+                  </div>
+                </div>
               </div>
 
               <!-- Camera card scanner viewfinder shown when Scan Card / ID is clicked -->
@@ -196,12 +210,26 @@
                 <input type="text" id="ean-input" inputmode="numeric" autocomplete="off" placeholder="Enter 13 digits, e.g. 4006381333931">
               </div>
 
-              <!-- Check button, live camera scanner, and photo scan fallback -->
+              <!-- Check button and live camera scanner button -->
               <div class="action-row">
                 <button type="button" id="btn-check-ean" class="btn btn-primary">Check Barcode</button>
                 <button type="button" id="btn-open-scanner" class="btn btn-secondary">Scan Product Barcode</button>
-                <label class="btn btn-small file-scan-btn" for="ean-photo-input">Scan from Photo</label>
-                <input type="file" id="ean-photo-input" accept="image/*" capture="environment" hidden>
+              </div>
+
+              <!-- Upload Barcode image (supports click and drag-and-drop) -->
+              <div id="ean-upload-zone" class="upload-zone" tabindex="0" role="button" aria-label="Upload barcode image">
+                <input type="file" id="ean-photo-input" accept="image/*" hidden>
+                <div class="upload-zone-text">
+                  <strong>Upload Barcode Image</strong>
+                  <span>Click to choose from gallery/files or drag &amp; drop a barcode photo here</span>
+                </div>
+                <div id="ean-upload-preview-wrap" class="upload-preview-wrap" hidden>
+                  <img id="ean-upload-thumb" class="upload-thumb" alt="Uploaded barcode preview">
+                  <div class="upload-meta">
+                    <span id="ean-upload-status" class="upload-status">Scanning uploaded barcode...</span>
+                    <button type="button" id="btn-clear-ean-upload" class="btn btn-small">Remove</button>
+                  </div>
+                </div>
               </div>
 
               <!-- Camera scanner viewfinder shown when Scan Product Barcode is clicked -->
